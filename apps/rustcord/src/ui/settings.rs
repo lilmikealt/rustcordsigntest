@@ -490,11 +490,15 @@ pub(super) fn note(ui: &mut Ui, t: &Theme, text: &str) {
 }
 
 /// Discord's "Related Settings" card: an icon, a title and what's there, a
-/// chevron. True when clicked.
+/// chevron. A description too long for one line wraps, and the card grows.
+/// True when clicked.
 pub(super) fn related(ui: &mut Ui, t: &Theme, icon_name: &str, title: &str, desc: &str) -> bool {
     let (title, desc) = (crate::i18n::tr(title), crate::i18n::tr(desc));
     subheading(ui, t, "Related Settings");
-    let (rect, resp) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::click());
+    let w = ui.available_width();
+    let desc = ui.painter().layout(desc.to_string(), FontId::proportional(14.0), t.text_muted, (w - 76.0).max(40.0));
+    let line = desc.rows.first().map_or(0.0, |r| r.rect.height());
+    let (rect, resp) = ui.allocate_exact_size(vec2(w, 56.0 + (desc.size().y - line).max(0.0)), Sense::click());
     if resp.hovered() {
         ui.painter().rect_filled(rect.expand2(vec2(8.0, 0.0)), 8.0, overlay(0.06));
     }
@@ -503,8 +507,8 @@ pub(super) fn related(ui: &mut Ui, t: &Theme, icon_name: &str, title: &str, desc
     if let Some(src) = super::settings_icons::icon(icon_name, t.header_primary) {
         egui::Image::new(src).paint_at(ui, Rect::from_center_size(badge.center(), vec2(20.0, 20.0)));
     }
-    ui.painter().text(pos2(rect.left() + 48.0, rect.center().y - 10.0), Align2::LEFT_CENTER, title, crate::style::medium(16.0), t.header_primary);
-    text_line(ui, rect.left() + 48.0, rect.center().y + 11.0, desc, FontId::proportional(14.0), t.text_muted, rect.width() - 76.0);
+    ui.painter().text(pos2(rect.left() + 48.0, rect.top() + 18.0), Align2::LEFT_CENTER, title, crate::style::medium(16.0), t.header_primary);
+    ui.painter().galley(pos2(rect.left() + 48.0, rect.top() + 39.0 - line / 2.0), desc, t.text_muted);
     ui.painter().text(pos2(rect.right() - 10.0, rect.center().y), Align2::CENTER_CENTER, "›", FontId::proportional(22.0), t.interactive_normal);
     ui.add_space(8.0);
     resp.on_hover_cursor(egui::CursorIcon::PointingHand).clicked()
@@ -5088,5 +5092,37 @@ fn plan_name(plan: &str) -> &'static str {
         "590665532894740483" => "Server Boost Monthly",
         "590665538238152709" => "Server Boost Yearly",
         _ => "Subscription",
+    }
+}
+
+#[cfg(test)]
+mod related_tests {
+    use super::*;
+
+    /// A "Related Settings" description longer than its line goes on under
+    /// it instead of being cut, and what follows starts below it (#655).
+    #[test]
+    fn a_long_description_wraps() {
+        let desc = "Включение/отключение звуков во время звонка: «Заглушить», «Включить звук», «Отключить звук» и другие.";
+        let ctx = egui::Context::default();
+        crate::style::install_fonts(&ctx);
+        let input = || egui::RawInput { screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(520.0, 700.0))), ..Default::default() };
+        let _ = ctx.run(input(), |_| {});
+        let (mut right, mut after) = (0.0, 0.0);
+        let out = ctx.run(input(), |ctx| {
+            egui::CentralPanel::default().show(ctx, |ui| {
+                right = ui.max_rect().right();
+                related(ui, &Theme::default(), "voice", "Voice & Video", desc);
+                after = ui.cursor().top();
+            });
+        });
+        let text = out.shapes.iter().find_map(|s| match &s.shape {
+            egui::Shape::Text(t) if t.galley.text() == desc => Some((t.galley.elided, t.visual_bounding_rect())),
+            _ => None,
+        });
+        let (elided, bounds) = text.expect("the description is drawn");
+        assert!(!elided, "the description is cut");
+        assert!(bounds.right() < right - 14.0, "it stays left of the chevron: {bounds:?}, page ends at {right}");
+        assert!(bounds.bottom() <= after, "it ends at {}, the next row starts at {after}", bounds.bottom());
     }
 }
