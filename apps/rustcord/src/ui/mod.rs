@@ -2885,9 +2885,11 @@ impl SubLine {
         }
         let first = acts.first().map(|a| {
             let non_empty = |s: &Option<String>| s.clone().filter(|s| !s.is_empty());
-            let text = match a.kind {
-                2 if a.name == "Spotify" => non_empty(&a.state).map(|s| s.replace("; ", ", ")).unwrap_or_else(|| a.name.clone()),
-                1 => non_empty(&a.details).unwrap_or_else(|| a.name.clone()),
+            let text = match (a.kind, a.picked_line()) {
+                (2, Some(line)) if a.name == "Spotify" => line.replace("; ", ", "),
+                (_, Some(line)) => line.to_string(),
+                (2, None) if a.name == "Spotify" => non_empty(&a.state).map(|s| s.replace("; ", ", ")).unwrap_or_else(|| a.name.clone()),
+                (1, None) => non_empty(&a.details).unwrap_or_else(|| a.name.clone()),
                 _ => a.name.clone(),
             };
             (Self::activity_icon(a), text)
@@ -3919,6 +3921,33 @@ mod own_sub_line_tests {
     fn what_you_listen_to_is_your_line() {
         let line = SubLine::own(&[activity(2, "Spotify", Some("David Lee Roth; Steve Vai"))], None, "");
         assert_eq!(line, Some(SubLine::Status { activity: Some((icon::MUSIC, "David Lee Roth, Steve Vai".into())), more: 0, custom: None }));
+    }
+
+    /// An app says which of its lines goes under a name (#692): its name, its
+    /// state or its details. Without a word on it, or with that line empty,
+    /// nothing changes.
+    #[test]
+    fn an_app_picks_the_line_shown() {
+        let text = |json: serde_json::Value| {
+            let a: Activity = serde_json::from_value(json).unwrap();
+            match SubLine::own(&[a], None, "") {
+                Some(SubLine::Status { activity: Some((_, text)), .. }) => text,
+                other => panic!("{other:?}"),
+            }
+        };
+        let song = |kind: u8, shown: serde_json::Value| serde_json::json!({ "type": kind, "name": "The Cosmos", "details": "Starlight", "state": "Muse", "status_display_type": shown });
+        assert_eq!(text(song(2, 2.into())), "Starlight");
+        assert_eq!(text(song(2, 1.into())), "Muse");
+        assert_eq!(text(song(0, 2.into())), "Starlight");
+        for unsaid in [serde_json::Value::Null, 0.into(), 9.into(), "odd".into()] {
+            assert_eq!(text(song(2, unsaid)), "The Cosmos");
+        }
+        assert_eq!(text(serde_json::json!({ "type": 2, "name": "The Cosmos", "details": "", "status_display_type": 2 })), "The Cosmos");
+        // Spotify: the artists, as before, or the song when it asks for it.
+        let spotify = |shown: serde_json::Value| serde_json::json!({ "type": 2, "name": "Spotify", "details": "Yankee Rose", "state": "David Lee Roth; Steve Vai", "status_display_type": shown });
+        assert_eq!(text(spotify(serde_json::Value::Null)), "David Lee Roth, Steve Vai");
+        assert_eq!(text(spotify(1.into())), "David Lee Roth, Steve Vai");
+        assert_eq!(text(spotify(2.into())), "Yankee Rose");
     }
 
     /// Your custom status follows the activity, as it does in the member

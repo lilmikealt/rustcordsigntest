@@ -169,6 +169,10 @@ pub struct Activity {
     /// The session it comes from (an invite to it names it).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub session_id: Option<String>,
+    /// Which line its app wants under your name in lists: 0 the name,
+    /// 1 `state`, 2 `details` (see [`Activity::picked_line`]).
+    #[serde(deserialize_with = "lenient_u8", skip_serializing_if = "Option::is_none")]
+    pub status_display_type: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
@@ -262,6 +266,11 @@ fn lenient_u64<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u64>, D::Error>
     })
 }
 
+/// A small number; anything else is left out rather than costing the activity.
+fn lenient_u8<'de, D: Deserializer<'de>>(d: D) -> Result<Option<u8>, D::Error> {
+    Ok(lenient_u64(d)?.and_then(|n| n.try_into().ok()))
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Deserialize, Serialize)]
 #[serde(default)]
 pub struct ActivityAssets {
@@ -275,6 +284,17 @@ pub struct ActivityAssets {
 }
 
 impl Activity {
+    /// The state or details its app picked to show under a name, if it did
+    /// and there is one. None: the usual text for its kind.
+    pub fn picked_line(&self) -> Option<&str> {
+        match self.status_display_type? {
+            1 => self.state.as_deref(),
+            2 => self.details.as_deref(),
+            _ => None,
+        }
+        .filter(|s| !s.is_empty())
+    }
+
     /// URL for a rich-presence asset key: an app asset ID, an `mp:` media
     /// proxy path, or one of the platforms Discord knows by prefix (Spotify
     /// album art, a Twitch stream's preview, a YouTube thumbnail). Never a

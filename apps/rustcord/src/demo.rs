@@ -931,7 +931,8 @@ fn member_list(guild: u64) -> Value {
         group(role(2), 1),
         member(CORRO, "dnd", json!([corro_game()])),
         group(role(3), 1),
-        member(BOT, "online", json!([{ "type": 0, "name": "with crabs" }])),
+        // (A music app that shows the song under the name, not its own name.)
+        member(BOT, "online", json!([{ "type": 2, "name": "The Cosmos", "details": "Starlight", "state": "Muse", "status_display_type": 2 }])),
         group("online".into(), 1),
         member(ME, "online", json!([{ "type": 4, "name": "Custom Status", "state": "rewriting it in Rust", "emoji": { "name": "🦀" } }])),
     ]);

@@ -74,6 +74,17 @@ fn clock(ms: u64) -> String {
     }
 }
 
+/// An activity in a friend's row, its icon and text: the line its app picked,
+/// else the artist ("state") for Spotify & co. and the name for games.
+fn row_activity(a: &Activity) -> (&'static str, String) {
+    let picked = a.picked_line().map(|s| if a.name == "Spotify" { s.replace("; ", ", ") } else { s.to_string() });
+    match a.kind {
+        2 => (icon::HEADPHONES, picked.unwrap_or_else(|| artists(a))),
+        1 => (icon::PLAY, picked.or_else(|| a.details.clone()).unwrap_or_else(|| a.name.clone())),
+        _ => (icon::GAME, picked.unwrap_or_else(|| a.name.clone())),
+    }
+}
+
 /// A listening activity's artist line: Spotify sends "A; B", Discord shows
 /// "A, B".
 fn artists(a: &Activity) -> String {
@@ -275,12 +286,7 @@ impl RustCord {
         if let Some(p) = self.store.presences.get(&id).filter(|_| status != "offline") {
             let acts: Vec<&Activity> = p.activities.iter().filter(|a| a.kind != 4).collect();
             if let Some(a) = acts.first() {
-                // Spotify & co. show the artist ("state"), games their name.
-                let (glyph, text) = match a.kind {
-                    2 => (icon::HEADPHONES, artists(a)),
-                    1 => (icon::PLAY, a.details.clone().unwrap_or_else(|| a.name.clone())),
-                    _ => (icon::GAME, a.name.clone()),
-                };
+                let (glyph, text) = row_activity(a);
                 return RowSub::Game(glyph, text, acts.len() - 1);
             }
             if self.store.voice_channel_of(id).is_some() {
@@ -1521,5 +1527,23 @@ impl RustCord {
         } else if cancel {
             self.stranger_confirm = None;
         }
+    }
+}
+
+#[cfg(test)]
+mod row_activity_tests {
+    use super::{row_activity, Activity};
+
+    /// A friend's row follows the line the app picked too (#692).
+    #[test]
+    fn a_friends_row_shows_the_line_the_app_picked() {
+        let text = |kind: u8, shown: serde_json::Value| {
+            let a: Activity = serde_json::from_value(serde_json::json!({ "type": kind, "name": "The Cosmos", "details": "Starlight", "state": "Muse", "status_display_type": shown })).unwrap();
+            row_activity(&a).1
+        };
+        assert_eq!(text(2, 2.into()), "Starlight");
+        assert_eq!(text(0, 1.into()), "Muse");
+        assert_eq!(text(2, serde_json::Value::Null), "Muse");
+        assert_eq!(text(0, serde_json::Value::Null), "The Cosmos");
     }
 }
