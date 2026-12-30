@@ -1,8 +1,9 @@
 # Builds and tests RustCord on Windows on GitHub's machines, the way the
 # README's Quick Start builds it from source, so a change that breaks the
 # Windows build shows up on its pull request. It builds the installer too,
-# with build-installer.cmd and checks it installs without questions. Only the
-# ARM64 installer ships from here. The maintainer builds x64 locally.
+# with build-installer.cmd and checks it installs without questions. The ARM64
+# installer ships from here; x64 ships from Actions when its updater signing key
+# is configured, otherwise the maintainer's locally built x64 installer stays.
 name: Windows build
 
 on:
@@ -100,6 +101,21 @@ jobs:
         # that on the maintainer's PC); here it must already match.
         run: cargo fetch --locked --target ${{ matrix.arch == 'arm64' && 'aarch64' || 'x86_64' }}-pc-windows-msvc
 
+      - name: Prepare the updater signing key
+        id: updater-key
+        env:
+          UPDATE_KEY_BASE64: ${{ secrets.RUSTCORD_UPDATE_KEY_BASE64 }}
+        shell: pwsh
+        run: |
+          if ($env:GITHUB_REF_TYPE -eq 'tag' -and $env:UPDATE_KEY_BASE64) {
+            $key = Join-Path $env:RUNNER_TEMP 'rustcord-update-key'
+            [IO.File]::WriteAllBytes($key, [Convert]::FromBase64String($env:UPDATE_KEY_BASE64))
+            "RUSTCORD_UPDATE_KEY=$key" >> $env:GITHUB_ENV
+            "available=true" >> $env:GITHUB_OUTPUT
+          } else {
+            "available=false" >> $env:GITHUB_OUTPUT
+          }
+
       - name: Build the installer
         # RustCord, the uninstaller and the setup program, in release mode.
         env:
@@ -164,12 +180,10 @@ jobs:
           'Removed again'
 
       - uses: actions/upload-artifact@v7
-        if: matrix.arch == 'arm64'
+        if: matrix.arch == 'arm64' || (github.ref_type == 'tag' && steps.updater-key.outputs.available == 'true')
         with:
-          name: rustcord-windows-arm64
-          path: |
-            dist/*-arm64.exe
-            dist/*-arm64.exe.sha256
+          name: rustcord-windows-${{ matrix.arch }}
+          path: dist/*
           if-no-files-found: error
 
   test:
@@ -202,15 +216,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/download-artifact@v8
         with:
-          name: rustcord-windows-arm64
+          pattern: rustcord-windows-*
+          merge-multiple: true
           path: dist
+
+      - name: Attest Windows release assets
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/*'
 
       - name: Attach to the draft release
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
-        run: gh release upload "$TAG" dist/*-arm64.exe dist/*-arm64.exe.sha256 --clobber
+        run: gh release upload "$TAG" dist/* --clobber

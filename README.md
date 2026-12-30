@@ -60,11 +60,13 @@ gh release verify-asset v<version> <file> -R VRonGitHub/RustCord
 
 ### Verifying Releases
 
-Verify a downloaded release file's build provenance with the GitHub CLI:
+Verify a downloaded GitHub Actions-built release file's build provenance with the GitHub CLI:
 
 ```sh
 gh attestation verify <file> --repo lilmikealt/rustcordsigntest
 ```
+
+GitHub Actions attests Windows ARM64, Linux, and macOS assets. To have Actions build and attest the Windows x64 installer too, set the repository Actions secret `RUSTCORD_UPDATE_KEY_BASE64` to the base64-encoded contents of the maintainer's updater-signing key file; until then, x64 remains locally built and is not covered. This key is for RustCord's updater signature, not Authenticode.
 
 GitHub Artifact Attestations verify build origin; they do not replace a Windows Authenticode certificate for SmartScreen warnings.
 
