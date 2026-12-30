@@ -6680,27 +6680,27 @@ impl RustCord {
             let lh = (base * 9.0 / 7.0).round();
             ui.scope(|ui| {
                 ui.spacing_mut().item_spacing.y = 0.0;
-                self.render_blocks(ui, m, text, base, Some(lh), None, color, forced, actions);
+                self.render_blocks(ui, &self.theme, m, text, base, Some(lh), None, color, forced, actions);
             });
         } else {
-            self.render_blocks(ui, m, text, base, None, None, color, forced, actions);
+            self.render_blocks(ui, &self.theme, m, text, base, None, None, color, forced, actions);
         }
     }
 
     /// A profile bio as Discord sets it: 14 px text on 18 px lines, with its
-    /// emoji at 1.375 em (19.25 px; a line holding one grows to fit it).
-    pub(crate) fn render_bio(&self, ui: &mut Ui, m: &Message, text: &str, color: Color32, actions: &mut Vec<UiAction>) {
+    /// emoji at 1.375 em (19.25 px; a line holding one grows to fit it). `t`: the
+    /// profile's own text colours, for its links, headings and small text too.
+    pub(crate) fn render_bio(&self, ui: &mut Ui, m: &Message, text: &str, t: &crate::style::Theme, actions: &mut Vec<UiAction>) {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing.y = 0.0;
-            self.render_blocks(ui, m, text, 14.0, Some(18.0), Some(19.25), color, false, actions);
+            self.render_blocks(ui, t, m, text, 14.0, Some(18.0), Some(19.25), t.text_normal, false, actions);
         });
     }
 
     /// [`Self::render_markdown_with`]'s blocks; `lh` is the fixed line height
     /// of small text.
     #[allow(clippy::too_many_arguments)]
-    fn render_blocks(&self, ui: &mut Ui, m: &Message, text: &str, base: f32, lh: Option<f32>, emoji: Option<f32>, color: Color32, forced: bool, actions: &mut Vec<UiAction>) {
-        let t = &self.theme;
+    fn render_blocks(&self, ui: &mut Ui, t: &crate::style::Theme, m: &Message, text: &str, base: f32, lh: Option<f32>, emoji: Option<f32>, color: Color32, forced: bool, actions: &mut Vec<UiAction>) {
         let cached = self.parsed(m, text);
         // FakeNitro: its links drawn as the emoji (kept until the end, for
         // their tooltips). Its view is laid over a copy of the cached blocks,
@@ -6738,7 +6738,7 @@ impl RustCord {
                 self.edited_suffix.set(true);
             }
             if !is_quote(Some(block)) {
-                self.render_block(ui, m, block, block_index, render_key, first_block, base, emoji_size, lh, color, forced, actions);
+                self.render_block(ui, t, m, block, block_index, render_key, first_block, base, emoji_size, lh, color, forced, actions);
                 continue;
             }
             // Discord's quote: one 4 px bar (rgb 108,108,118, round ends) down
@@ -6757,7 +6757,7 @@ impl RustCord {
                 ui.spacing_mut().item_spacing.x = 0.0;
                 let (bar, _) = ui.allocate_exact_size(vec2(4.0, line), Sense::hover());
                 ui.add_space(12.0);
-                let mut draw = |ui: &mut Ui| self.render_block(ui, m, block, block_index, render_key, quote_first, base, emoji_size, lh, quote_color, forced, actions);
+                let mut draw = |ui: &mut Ui| self.render_block(ui, t, m, block, block_index, render_key, quote_first, base, emoji_size, lh, quote_color, forced, actions);
                 if text && !blank {
                     draw(ui);
                 } else if !blank {
@@ -6783,8 +6783,7 @@ impl RustCord {
     /// One line or code block of a message (what's round a quote's is drawn
     /// by [`Self::render_blocks`]); `first`: the first of the message or quote.
     #[allow(clippy::too_many_arguments)]
-    fn render_block(&self, ui: &mut Ui, m: &Message, block: &Block, block_index: usize, render_key: u64, first_block: bool, base: f32, emoji_size: f32, lh: Option<f32>, color: Color32, forced: bool, actions: &mut Vec<UiAction>) {
-        let t = &self.theme;
+    fn render_block(&self, ui: &mut Ui, t: &crate::style::Theme, m: &Message, block: &Block, block_index: usize, render_key: u64, first_block: bool, base: f32, emoji_size: f32, lh: Option<f32>, color: Color32, forced: bool, actions: &mut Vec<UiAction>) {
         match block {
             Block::Code { code, lang, spoiler, .. } => {
                 // In a spoiler you haven't opened: covered, as large as it is.
@@ -6894,12 +6893,12 @@ impl RustCord {
                                     ui.painter().rect_filled(Rect::from_center_size(mc, vec2(4.6, 4.6)), 0.0, color);
                                 }
                             }
-                            self.inline_row(ui, m, block_index, render_key, inlines, size, emoji_size, lh, color, forced, heading, actions);
+                            self.inline_row(ui, t, m, block_index, render_key, inlines, size, emoji_size, lh, color, forced, heading, actions);
                         });
                         // Discord: 22 px lines, 26 px apart.
                         ui.add_space(if lh.is_some() { 4.0 } else { 1.0 });
                     }
-                    _ => self.inline_row(ui, m, block_index, render_key, inlines, size, emoji_size, lh, color, forced, heading, actions),
+                    _ => self.inline_row(ui, t, m, block_index, render_key, inlines, size, emoji_size, lh, color, forced, heading, actions),
                 }
                 if heading {
                     ui.add_space(6.0);
@@ -7016,6 +7015,7 @@ impl RustCord {
     fn inline_row(
         &self,
         ui: &mut Ui,
+        t: &crate::style::Theme,
         m: &Message,
         block_index: usize,
         render_key: u64,
@@ -7028,7 +7028,6 @@ impl RustCord {
         heading: bool,
         actions: &mut Vec<UiAction>,
     ) {
-        let t = &self.theme;
         let row = ui.horizontal_wrapped(|ui| {
             // Lines 22 px apart at Discord's 16 px (its 1.375 line height).
             ui.spacing_mut().item_spacing = vec2(0.0, if lh.is_some() { 0.0 } else if size >= text_px() { 3.0 } else { 2.0 });
