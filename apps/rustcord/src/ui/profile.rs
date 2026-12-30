@@ -1626,7 +1626,11 @@ impl RustCord {
             ui.spacing_mut().item_spacing.y = 0.0;
             // Everything between the header and the message box.
             let mut sections = |ui: &mut Ui| {
-            let own = discord::looks::name(user.id).map(String::from);
+            let own = match kind {
+                // (Your nickname for a friend, as the DM list shows it.)
+                CardKind::Panel => self.store.nick_in(None, self.current_channel, user.id),
+                _ => discord::looks::name(user.id).map(String::from),
+            };
             let display = own.or_else(|| member.as_ref().and_then(|m| m.nick.clone())).unwrap_or_else(|| crate::streamer::name(&user).into_owned());
             let name_h = match kind {
                 CardKind::Full => 32.0,
@@ -1642,18 +1646,28 @@ impl RustCord {
             let name_id = egui::Id::new("profile_editor_name");
             let can_name = edit.as_ref().is_some_and(|e| e.can_name);
             let typing = can_name && ui.memory(|m| m.has_focus(name_id));
-            // A long name ends with "…", with room for what sits beside it.
+            // A long name ends with "…", with room for what sits beside it. (The
+            // DM panel has the height for all of it, on more lines, which leave
+            // room for the note button as Discord's do.)
             let staff = self.staff_tag(guild, self.current_channel, user.id, member.as_ref().map(|m| m.roles.as_slice()).unwrap_or_default());
             let badge_w = if kind == CardKind::Account { None } else { super::bot_badge_width(ui.painter(), &user) };
             let room = name_rect.width() - badge_w.map_or(0.0, |w| w + 4.0) - if staff.is_some() { 20.0 } else { 0.0 };
+            let can_note = expandable && kind != CardKind::Account && !is_me && !user.bot && !self.prefs.streaming_hides(|p| p.streamer_hide_personal);
+            let room = if kind == CardKind::Panel && can_note { room - 28.0 } else { room };
             let shown = super::elide_name(ui, &display, &name_font, Some(&user), room);
-            let cut = *shown != *display;
+            let wraps = kind == CardKind::Panel && *shown != *display;
+            let cut = !wraps && *shown != *display;
             let drawn = match edit.as_deref_mut() {
                 Some(e) if typing => {
                     let hint = if guild.is_some() { user.display_name() } else { &user.username };
-                    ui.put(name_rect, TextEdit::singleline(&mut e.draft.name).id(name_id).font(name_font).hint_text(hint).char_limit(32).margin(Margin::ZERO)).rect
+                    ui.put(name_rect, TextEdit::singleline(&mut e.draft.name).id(name_id).font(name_font.clone()).hint_text(hint).char_limit(32).margin(Margin::ZERO)).rect
                 }
-                _ => super::paint_styled_name(&ui.painter_at(name_rect), name_rect.left_center() - vec2(0.0, lift), Align2::LEFT_CENTER, &shown, name_font, &user, t.header_primary),
+                _ if wraps => {
+                    let drawn = super::paint_styled_name_in(ui.painter(), (name_rect.min, Align2::LEFT_TOP), &display, name_font.clone(), &user, t.header_primary, room);
+                    ui.add_space((drawn.height() - name_h).max(0.0));
+                    drawn
+                }
+                _ => super::paint_styled_name(&ui.painter_at(name_rect), name_rect.left_center() - vec2(0.0, lift), Align2::LEFT_CENTER, &shown, name_font.clone(), &user, t.header_primary),
             };
             if edit.is_some() && !can_name {
                 ui.interact(drawn, name_id, Sense::hover()).on_hover_text(crate::i18n::tr("You don't have permission to change your nickname in this server."));
@@ -1673,7 +1687,10 @@ impl RustCord {
             if small {
                 let resp = ui.interact(drawn, egui::Id::new(("profile_name", user.id.0, kind as u8)), Sense::click()).on_hover_cursor(egui::CursorIcon::PointingHand);
                 if resp.hovered() {
-                    ui.painter().hline(drawn.x_range(), drawn.bottom() - 2.0, Stroke::new(1.5_f32, t.header_primary));
+                    let lines = if wraps { super::name_lines(drawn.min, &super::name_galley(ui, &display, &name_font, &user, room)) } else { vec![drawn] };
+                    for line in lines {
+                        ui.painter().hline(line.x_range(), line.bottom() - 2.0, Stroke::new(1.5_f32, t.header_primary));
+                    }
                 }
                 out.expand |= resp.clicked();
                 if cut {
@@ -1702,7 +1719,7 @@ impl RustCord {
             // shows); it opens the full profile at the note.
             let note = Rect::from_min_size(pos2(beside, name_rect.center().y - 12.0), vec2(24.0, 24.0));
             let on_card = ui.ctx().pointer_hover_pos().is_some_and(|p| ui.clip_rect().contains(p) && ui.ctx().layer_id_at(p) == Some(ui.layer_id()));
-            if small && !is_me && !user.bot && note.right() <= name_rect.right() && on_card && !self.prefs.streaming_hides(|p| p.streamer_hide_personal) {
+            if can_note && note.right() <= name_rect.right() && on_card {
                 let written = match self.api_results.get(&format!("note:{}", user.id)) {
                     Some(Ok(v)) => v["note"].as_str().filter(|n| !n.is_empty()).map(str::to_string),
                     _ => None,
