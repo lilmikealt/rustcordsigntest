@@ -51,6 +51,10 @@ jobs:
     # The commit that starts a version ("RustCord 1.2.3: ...") is pushed with its tag, which
     # builds the same code: once is enough.
     if: &once ${{ github.event_name != 'push' || github.ref_type == 'tag' || !startsWith(github.event.head_commit.message, 'RustCord 0.') }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
     strategy: &machines
       fail-fast: false
       matrix:
@@ -123,6 +127,12 @@ jobs:
         shell: cmd
         run: build-installer.cmd
 
+      - name: Attest manual Windows test build
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: 'dist/*'
+
       - name: Check the programs need nothing a fresh Windows lacks
         # A fresh Windows has no Visual C++ Redistributable: RustCord, the
         # installer and the uninstaller carry the C runtime inside them
@@ -180,7 +190,7 @@ jobs:
           'Removed again'
 
       - uses: actions/upload-artifact@v7
-        if: matrix.arch == 'arm64' || (github.ref_type == 'tag' && steps.updater-key.outputs.available == 'true')
+        if: matrix.arch == 'arm64' || github.event_name == 'workflow_dispatch' || (github.ref_type == 'tag' && steps.updater-key.outputs.available == 'true')
         with:
           name: rustcord-windows-${{ matrix.arch }}
           path: dist/*
