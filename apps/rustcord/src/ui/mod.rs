@@ -2421,11 +2421,18 @@ fn strip_mesh(
     mesh
 }
 
+/// The frame a nameplate as tall as `rect` shows now (`None` until it's decoded).
+fn moving_nameplate(ui: &Ui, rect: Rect, user: &discord::model::User) -> Option<String> {
+    // (Discord's are 672 × 126; decoded no larger than they're drawn.)
+    let width = rect.height() * 672.0 / 126.0 * ui.ctx().pixels_per_point();
+    crate::video::frame_uri(&crate::video::effect_key(&user.nameplate_animated_url()?, width), true)
+}
+
 /// A user's nameplate (shop cosmetic) behind `rect`, the way Discord draws
 /// it: a horizontal tint in the nameplate's palette colour, and the picture
 /// fitted to the row's height on the right at the placement's opacity. In
 /// lists the whole plate is faded to 30 % behind the name (`name_right`) and
-/// comes in fully 50 px after it.
+/// comes in fully 50 px after it. It moves while `hovered`, as on Discord.
 pub fn paint_nameplate(ui: &Ui, rect: Rect, rounding: f32, user: &discord::model::User, place: Plate, hovered: bool, selected: bool, name_right: Option<f32>) {
     for s in nameplate_shapes(ui, rect, rounding, user, place, hovered, selected, name_right) {
         ui.painter().add(s);
@@ -2436,10 +2443,11 @@ pub fn paint_nameplate(ui: &Ui, rect: Rect, rounding: f32, user: &discord::model
 /// only after drawing it (put them in a slot reserved beforehand).
 pub fn nameplate_shapes(ui: &Ui, rect: Rect, rounding: f32, user: &discord::model::User, place: Plate, hovered: bool, selected: bool, name_right: Option<f32>) -> Vec<egui::Shape> {
     let mut out = Vec::new();
-    let Some(url) = user.nameplate_url() else { return out };
+    let Some(still) = user.nameplate_url() else { return out };
     if !ui.is_rect_visible(rect) {
         return out;
     }
+    let url = if hovered && animating() { moving_nameplate(ui, rect, user) } else { None }.unwrap_or(still);
     let tint = user.nameplate_color().map(rgb);
     let a = |hex: u8| hex as f32 / 255.0;
     let with_alpha = |c: Color32, alpha: f32| crate::style::rgba(c.r(), c.g(), c.b(), (alpha.clamp(0.0, 1.0) * 255.0).round() as u8);

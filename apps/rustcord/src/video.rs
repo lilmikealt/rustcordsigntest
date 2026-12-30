@@ -42,6 +42,7 @@ const EFFECT_MAX: (usize, usize) = (640, 1100);
 /// The key of profile effect layer `url`'s clip decoded for a card `w` px
 /// wide (rounded up to 64 so cards of nearly the same size share it): the
 /// layer is drawn as wide as the card, so pixels beyond that are never seen.
+/// Nameplates are decoded for the width they're drawn at the same way.
 pub fn effect_key(url: &str, w: f32) -> String {
     let up = ((w.max(64.0) / 64.0).ceil() as usize * 64).min(EFFECT_MAX.0);
     format!("{url}#{EFFECT_TAG}{up}")

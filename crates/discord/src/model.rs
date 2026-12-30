@@ -648,9 +648,17 @@ impl User {
 
     /// Still image of the user's nameplate, if they have one.
     pub fn nameplate_url(&self) -> Option<String> {
+        self.nameplate_file("static.png")
+    }
+
+    /// The nameplate as it moves: an animated PNG.
+    pub fn nameplate_animated_url(&self) -> Option<String> {
+        self.nameplate_file("img.png")
+    }
+
+    fn nameplate_file(&self, name: &str) -> Option<String> {
         let np = self.collectibles.as_ref()?.nameplate.as_ref().filter(|n| !n.asset.is_empty())?;
-        let asset = if np.asset.ends_with('/') { np.asset.clone() } else { format!("{}/", np.asset) };
-        Some(format!("https://cdn.discordapp.com/assets/collectibles/{asset}static.png"))
+        Some(format!("https://cdn.discordapp.com/assets/collectibles/{}/{name}", np.asset.trim_end_matches('/')))
     }
 
     /// The nameplate's palette colour (Discord's dark-theme background, 0xRRGGBB):
@@ -2626,6 +2634,20 @@ mod member_tests {
 #[cfg(test)]
 mod poll_tests {
     use super::*;
+
+    #[test]
+    fn a_nameplate_has_a_still_and_a_moving_picture() {
+        let mut user: User = serde_json::from_value(serde_json::json!({
+            "id": "1", "username": "ferris",
+            "collectibles": { "nameplate": { "asset": "nameplates/nameplates/cityscape/", "palette": "violet" } }
+        }))
+        .unwrap();
+        let file = |name: &str| Some(format!("https://cdn.discordapp.com/assets/collectibles/nameplates/nameplates/cityscape/{name}"));
+        assert_eq!(user.nameplate_url(), file("static.png"));
+        assert_eq!(user.nameplate_animated_url(), file("img.png"));
+        user.collectibles = None;
+        assert_eq!(user.nameplate_animated_url(), None);
+    }
 
     #[test]
     fn own_vote_echo_counts_once() {
