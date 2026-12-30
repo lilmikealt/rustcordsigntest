@@ -58,6 +58,16 @@ exactly the one published here:
 gh release verify-asset v<version> <file> -R VRonGitHub/RustCord
 ```
 
+### Verifying Releases
+
+Verify a downloaded release file's build provenance with the GitHub CLI:
+
+```sh
+gh attestation verify <file> --repo lilmikealt/rustcordsigntest
+```
+
+GitHub Artifact Attestations verify build origin; they do not replace a Windows Authenticode certificate for SmartScreen warnings.
+
 Betas (such as 0.4.50-beta.1) are GitHub pre-releases: early builds of the next version, which
 can have bugs. An installed RustCord only updates to them with **Settings → About → Get beta
 updates** on, and the next full release replaces a beta either way.
