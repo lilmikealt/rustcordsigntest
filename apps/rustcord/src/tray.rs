@@ -13,7 +13,7 @@
 
 use crate::ui::app_icon::AppIconSpec;
 use discord::model::Id;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 use std::sync::mpsc::Receiver;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -36,7 +36,7 @@ pub enum TrayAction {
     Quit,
     /// A RustCord notification was clicked: where it goes (None: nowhere,
     /// just the window).
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     Notification(Option<NotificationTarget>),
     /// Something else was picked on a message's notification: RustCord does
     /// it without showing its window.
@@ -73,7 +73,7 @@ impl NotificationTarget {
 /// sender's avatar, at an address RustCord loads pictures from; RustCord's
 /// logo without one) and where clicking it goes.
 #[derive(Clone, Debug, Default)]
-#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux", target_os = "macos")), allow(dead_code))]
 pub struct Notification {
     pub title: String,
     /// Where the message is: "#general, Rust Lounge", or a group's name.
@@ -126,9 +126,13 @@ pub use linux::{clear_notifications, close_notification, notify, remove, set_app
 mod appearance;
 #[cfg(target_os = "linux")]
 pub use appearance::{watch_appearance, system_animations, system_high_contrast, system_light_theme};
+#[cfg(target_os = "macos")]
+mod mac_notify;
+#[cfg(target_os = "macos")]
+pub use mac_notify::{clear_notifications, close_notification, notify, start, take_notification_clicks};
 
 
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn start(_: eframe::egui::Context) -> Option<Receiver<TrayAction>> {
     None
 }
@@ -155,16 +159,16 @@ pub fn set_quitting() {}
 /// A desktop notification, silent: RustCord plays its own sound. Windows has
 /// one from the tray icon, Linux on the session bus; elsewhere the Dock badge
 /// is all there is.
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn notify(_: Notification) {}
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn clear_notifications() {}
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 pub fn close_notification(_: Id) {}
 
-/// Clicks on notifications waiting to be opened (Linux has them; elsewhere a
-/// click reaches the app through the tray icon).
-#[cfg(not(target_os = "linux"))]
+/// Clicks on notifications waiting to be opened (Linux and macOS have them;
+/// elsewhere a click reaches the app through the tray icon).
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 pub fn take_notification_clicks() -> Vec<TrayAction> {
     Vec::new()
 }
