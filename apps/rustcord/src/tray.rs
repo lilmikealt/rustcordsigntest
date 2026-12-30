@@ -116,7 +116,7 @@ pub enum MessagePick {
 }
 
 #[cfg(windows)]
-pub use win::{ask_other_to_show, ask_others_to_quit, clear_notifications, cloak, close_notification, flash_taskbar, from_tray, has_taskbar_button, is_foreground, notify, others_running, remove, round_corners, set_app_icon, set_badge, set_quitting, set_tray_state, taskbar_restarted, start, start_minimized, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
+pub use win::{ask_other_to_show, ask_others_to_quit, clear_notifications, cloak, close_notification, flash_taskbar, from_tray, has_taskbar_button, is_foreground, notify, others_running, remove, round_corners, set_app_icon, set_badge, set_main_window, set_quitting, set_tray_state, taskbar_restarted, start, start_minimized, system_animations, system_high_contrast, system_light_theme, take_keyboard_focus, to_tray};
 /// Windows' own notifications.
 #[cfg(windows)]
 mod toast;
@@ -1017,6 +1017,9 @@ mod win {
     static TX: OnceLock<Mutex<Sender<TrayAction>>> = OnceLock::new();
     static CTX: OnceLock<eframe::egui::Context> = OnceLock::new();
     static TRAY_HWND: AtomicIsize = AtomicIsize::new(0);
+    /// RustCord's main window, so the tray can bring it back even when its
+    /// frames don't run while it is in the notification area.
+    static MAIN_HWND: AtomicIsize = AtomicIsize::new(0);
     static TASKBAR_CREATED: AtomicIsize = AtomicIsize::new(0);
     /// Explorer restarted since [`taskbar_restarted`] last asked (the badge went with it).
     static TASKBAR_RESTARTED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
@@ -1046,11 +1049,42 @@ mod win {
     }
 
     pub(super) fn send(a: TrayAction) {
+        if matches!(
+            a,
+            TrayAction::Open
+                | TrayAction::About
+                | TrayAction::CheckForUpdates
+                | TrayAction::VoiceSettings
+                | TrayAction::Notification(_)
+        ) {
+            wake_main();
+        }
         if let Some(tx) = TX.get().and_then(|t| t.lock().ok()) {
             let _ = tx.send(a);
         }
         if let Some(ctx) = CTX.get() {
             ctx.request_repaint();
+        }
+    }
+
+    /// The main window's handle, kept for [`wake_main`].
+    pub fn set_main_window(hwnd: isize) {
+        MAIN_HWND.store(hwnd, Ordering::Release);
+    }
+
+    /// Bring the main window back before the UI thread sees the pick: while it
+    /// sits minimized in the notification area, Windows may not deliver the
+    /// paint messages its frames run on, so a repaint alone can't wake it.
+    fn wake_main() {
+        let h = MAIN_HWND.load(Ordering::Acquire) as HWND;
+        if h.is_null() {
+            return;
+        }
+        // SAFETY: RustCord's own main window.
+        unsafe {
+            if IsIconic(h) != 0 || IsWindowVisible(h) == 0 {
+                ShowWindowAsync(h, SW_RESTORE);
+            }
         }
     }
 

@@ -6903,6 +6903,8 @@ impl eframe::App for RustCord {
                 if let RawWindowHandle::Win32(w) = h.as_raw() {
                     self.hwnd = w.hwnd.get();
                     #[cfg(windows)]
+                    crate::tray::set_main_window(self.hwnd);
+                    #[cfg(windows)]
                     crate::window_resize::enable(self.hwnd, !self.native_frame);
                     crate::tray::round_corners(w.hwnd.get());
                     crate::tray::set_app_icon(w.hwnd.get(), self.prefs.app_icon.spec());
