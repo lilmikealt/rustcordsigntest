@@ -8185,7 +8185,7 @@ impl RustCord {
             s if s >= 60 && s % 60 == 0 => crate::i18n::trf("Slowmode is enabled. Members can send one message every {minutes} minutes", &[("minutes", &(s / 60))]),
             s => crate::i18n::trf("Slowmode is enabled. Members can send one message every {seconds} seconds.", &[("seconds", &s)]),
         };
-        ui.interact(hit, egui::Id::new(("slowmode_tip", ch.0)), Sense::hover()).on_hover_text(tip);
+        tip_over_chat(ui, egui::Id::new(("slowmode_tip", ch.0)), hit, t, &tip);
         // Ticks once a second while it counts (and once more when the red fades).
         if let Some(d) = left.filter(|_| self.slowmode_counts(ch)) {
             ui.ctx().request_repaint_after(std::time::Duration::from_millis(u64::from(d.subsec_millis()) + 1));
@@ -8865,6 +8865,15 @@ impl RustCord {
     }
 }
 
+/// A tooltip for something the message box paints above itself, over the
+/// chat. A widget there would never be hovered: the box's panel clips it, and
+/// the messages, laid out after it, lie on top.
+fn tip_over_chat(ui: &Ui, id: egui::Id, rect: Rect, t: &crate::style::Theme, text: &str) {
+    if ui.ctx().rect_contains_pointer(ui.layer_id(), rect) {
+        super::badges::text_tooltip_above(ui, rect, t, id, text);
+    }
+}
+
 /// Discord's chat blocker (web module 786051), in place of the message box:
 /// a bordered bar with an icon, a title (and a line under it) and a button
 /// on the right. True when the button is clicked.
@@ -9101,6 +9110,44 @@ impl RustCord {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Where a tip for something above the message box's panel, over messages
+    /// that take clicks, shows with the pointer at `pointer`.
+    fn tip_at(pointer: egui::Pos2) -> Option<Rect> {
+        let ctx = egui::Context::default();
+        crate::style::install_fonts(&ctx);
+        let t = crate::style::Theme::default();
+        let mut shown = None;
+        // (A widget is hovered from the frame after it is laid out.)
+        for frame in 0..4 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(pos2(0.0, 0.0), vec2(400.0, 300.0))),
+                time: Some(f64::from(frame)),
+                events: if frame == 0 { vec![egui::Event::PointerMoved(pointer)] } else { Vec::new() },
+                ..Default::default()
+            };
+            let out = ctx.run(input, |ctx| {
+                TopBottomPanel::bottom("box").exact_height(50.0).show(ctx, |ui| {
+                    let band = Rect::from_min_max(pos2(300.0, 226.0), pos2(400.0, 250.0));
+                    tip_over_chat(ui, egui::Id::new("tip"), band, &t, "one message every 10 seconds");
+                });
+                CentralPanel::default().show(ctx, |ui| ui.allocate_response(ui.available_size(), Sense::click()));
+            });
+            shown = out.shapes.iter().find_map(|s| match &s.shape {
+                egui::Shape::Text(t) if t.galley.text().contains("every 10 seconds") => Some(t.visual_bounding_rect()),
+                _ => None,
+            });
+        }
+        shown
+    }
+
+    #[test]
+    fn a_tip_above_the_message_box_shows_over_the_messages() {
+        let tip = tip_at(pos2(350.0, 238.0)).expect("shown");
+        assert!(tip.bottom() < 226.0 && tip.right() < 392.0, "above it, inside the window: {tip:?}");
+        assert!(tip_at(pos2(100.0, 238.0)).is_none(), "beside it");
+        assert!(tip_at(pos2(350.0, 275.0)).is_none(), "on the message box");
+    }
 
     #[test]
     fn compact_rows_keep_their_text_inside_a_narrow_panel() {
