@@ -555,24 +555,161 @@ pub fn visual_order(levels: &[u8]) -> Vec<usize> {
     unicode_bidi::BidiInfo::reorder_visual(&levels)
 }
 
-/// RustCord: the other half of a bracket pair (Unicode's Bidi_Mirroring_Glyph,
-/// for the brackets people type).
+/// RustCord: every punctuation bracket and angle bracket that has a mirror
+/// image in Unicode (the Bidi_Mirroring_Glyph property, BidiMirroring.txt),
+/// each way round and sorted by the first character for binary search.
+static MIRRORED: [(char, char); 146] = [
+    ('(', ')'),
+    (')', '('),
+    ('<', '>'),
+    ('>', '<'),
+    ('[', ']'),
+    (']', '['),
+    ('{', '}'),
+    ('}', '{'),
+    ('«', '»'),
+    ('»', '«'),
+    ('༺', '༻'),
+    ('༻', '༺'),
+    ('༼', '༽'),
+    ('༽', '༼'),
+    ('᚛', '᚜'),
+    ('᚜', '᚛'),
+    ('‹', '›'),
+    ('›', '‹'),
+    ('⁅', '⁆'),
+    ('⁆', '⁅'),
+    ('⁽', '⁾'),
+    ('⁾', '⁽'),
+    ('₍', '₎'),
+    ('₎', '₍'),
+    ('⌈', '⌉'),
+    ('⌉', '⌈'),
+    ('⌊', '⌋'),
+    ('⌋', '⌊'),
+    ('〈', '〉'),
+    ('〉', '〈'),
+    ('❨', '❩'),
+    ('❩', '❨'),
+    ('❪', '❫'),
+    ('❫', '❪'),
+    ('❬', '❭'),
+    ('❭', '❬'),
+    ('❮', '❯'),
+    ('❯', '❮'),
+    ('❰', '❱'),
+    ('❱', '❰'),
+    ('❲', '❳'),
+    ('❳', '❲'),
+    ('❴', '❵'),
+    ('❵', '❴'),
+    ('⟅', '⟆'),
+    ('⟆', '⟅'),
+    ('⟦', '⟧'),
+    ('⟧', '⟦'),
+    ('⟨', '⟩'),
+    ('⟩', '⟨'),
+    ('⟪', '⟫'),
+    ('⟫', '⟪'),
+    ('⟬', '⟭'),
+    ('⟭', '⟬'),
+    ('⟮', '⟯'),
+    ('⟯', '⟮'),
+    ('⦃', '⦄'),
+    ('⦄', '⦃'),
+    ('⦅', '⦆'),
+    ('⦆', '⦅'),
+    ('⦇', '⦈'),
+    ('⦈', '⦇'),
+    ('⦉', '⦊'),
+    ('⦊', '⦉'),
+    ('⦋', '⦌'),
+    ('⦌', '⦋'),
+    ('⦍', '⦐'),
+    ('⦎', '⦏'),
+    ('⦏', '⦎'),
+    ('⦐', '⦍'),
+    ('⦑', '⦒'),
+    ('⦒', '⦑'),
+    ('⦓', '⦔'),
+    ('⦔', '⦓'),
+    ('⦕', '⦖'),
+    ('⦖', '⦕'),
+    ('⦗', '⦘'),
+    ('⦘', '⦗'),
+    ('⧘', '⧙'),
+    ('⧙', '⧘'),
+    ('⧚', '⧛'),
+    ('⧛', '⧚'),
+    ('⧼', '⧽'),
+    ('⧽', '⧼'),
+    ('⸂', '⸃'),
+    ('⸃', '⸂'),
+    ('⸄', '⸅'),
+    ('⸅', '⸄'),
+    ('⸉', '⸊'),
+    ('⸊', '⸉'),
+    ('⸌', '⸍'),
+    ('⸍', '⸌'),
+    ('⸜', '⸝'),
+    ('⸝', '⸜'),
+    ('⸠', '⸡'),
+    ('⸡', '⸠'),
+    ('⸢', '⸣'),
+    ('⸣', '⸢'),
+    ('⸤', '⸥'),
+    ('⸥', '⸤'),
+    ('⸦', '⸧'),
+    ('⸧', '⸦'),
+    ('⸨', '⸩'),
+    ('⸩', '⸨'),
+    ('⹕', '⹖'),
+    ('⹖', '⹕'),
+    ('⹗', '⹘'),
+    ('⹘', '⹗'),
+    ('⹙', '⹚'),
+    ('⹚', '⹙'),
+    ('⹛', '⹜'),
+    ('⹜', '⹛'),
+    ('〈', '〉'),
+    ('〉', '〈'),
+    ('《', '》'),
+    ('》', '《'),
+    ('「', '」'),
+    ('」', '「'),
+    ('『', '』'),
+    ('』', '『'),
+    ('【', '】'),
+    ('】', '【'),
+    ('〔', '〕'),
+    ('〕', '〔'),
+    ('〖', '〗'),
+    ('〗', '〖'),
+    ('〘', '〙'),
+    ('〙', '〘'),
+    ('〚', '〛'),
+    ('〛', '〚'),
+    ('﹙', '﹚'),
+    ('﹚', '﹙'),
+    ('﹛', '﹜'),
+    ('﹜', '﹛'),
+    ('﹝', '﹞'),
+    ('﹞', '﹝'),
+    ('（', '）'),
+    ('）', '（'),
+    ('［', '］'),
+    ('］', '［'),
+    ('｛', '｝'),
+    ('｝', '｛'),
+    ('｟', '｠'),
+    ('｠', '｟'),
+    ('｢', '｣'),
+    ('｣', '｢'),
+];
+
+/// RustCord: the other half of a bracket pair (Unicode's Bidi_Mirroring_Glyph).
 fn mirror(c: char) -> Option<char> {
-    Some(match c {
-        '(' => ')',
-        ')' => '(',
-        '[' => ']',
-        ']' => '[',
-        '{' => '}',
-        '}' => '{',
-        '<' => '>',
-        '>' => '<',
-        '\u{AB}' => '\u{BB}',
-        '\u{BB}' => '\u{AB}',
-        '\u{2039}' => '\u{203A}',
-        '\u{203A}' => '\u{2039}',
-        _ => return None,
-    })
+    MIRRORED.binary_search_by_key(&c, |&(from, _)| from).ok().map(|i| MIRRORED[i].1)
 }
 
 /// RustCord: puts a row with right-to-left text in visual order (rules L1
@@ -1598,5 +1735,22 @@ mod tests {
         );
         let row = &galley.rows[0];
         assert_eq!(row.rect.max.x, row.glyphs.last().unwrap().max_x());
+    }
+
+    /// Every bracket Unicode gives a mirror image is drawn as its other half,
+    /// and the table is in the order `mirror` searches it in.
+    #[test]
+    fn unicode_brackets_are_mirrored() {
+        for pair in MIRRORED.windows(2) {
+            assert!(pair[0].0 < pair[1].0, "{:?} is out of order", pair[1]);
+        }
+        for &(from, to) in &MIRRORED {
+            assert_eq!(mirror(from), Some(to), "{from}");
+            assert_eq!(mirror(to), Some(from), "{to}");
+        }
+        assert_eq!(mirror('「'), Some('」'));
+        assert_eq!(mirror('（'), Some('）'));
+        assert_eq!(mirror('a'), None);
+        assert_eq!(mirror(' '), None);
     }
 }
