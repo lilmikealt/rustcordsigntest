@@ -1782,19 +1782,42 @@ pub struct Embed {
     pub components: Vec<Component>,
 }
 
+fn has_extension(url: &str, extension: &str) -> bool {
+    url.split(['?', '#']).next().is_some_and(|p| p.to_ascii_lowercase().ends_with(&format!(".{extension}")))
+}
+
+/// A GIF file among an embed's media: its proxy copy, else its own link.
+fn gif_file(m: &EmbedMedia) -> Option<String> {
+    let proxied = m.proxy_url.as_ref().filter(|p| !p.is_empty());
+    (has_extension(&m.url, "gif") || proxied.is_some_and(|p| has_extension(p, "gif"))).then(|| proxied.unwrap_or(&m.url).clone())
+}
+
+/// Asks Discord's image proxy for all the frames of an animated WebP, once.
+fn animated_webp(url: &str) -> String {
+    let already = url.split(['?', '#']).nth(1).is_some_and(|q| q.split('&').any(|p| p.eq_ignore_ascii_case("animated=true")));
+    if already {
+        url.to_string()
+    } else {
+        format!("{url}{}animated=true", if url.contains('?') { '&' } else { '?' })
+    }
+}
+
 impl Embed {
     /// A moving picture among the embed's media, if there is one: a GIF file,
     /// or the WebP a GIF from Klipy comes with beside its clip (Discord's
-    /// proxy only sends all of its frames when asked to).
+    /// proxy only sends all of its frames when asked to). A GIF file wins
+    /// over a WebP poster that may be still (issue #659).
     pub fn gif_url(&self) -> Option<String> {
-        [self.image.as_ref(), self.thumbnail.as_ref()].into_iter().flatten().find_map(|m| {
-            let path = m.url.split(['?', '#']).next().unwrap_or(&m.url);
-            let proxied = m.proxy_url.as_ref().filter(|p| !p.is_empty());
-            if path.ends_with(".gif") {
-                return Some(proxied.unwrap_or(&m.url).clone());
-            }
-            let webp = self.kind.as_deref() == Some("gifv") && path.ends_with(".webp");
-            proxied.filter(|_| webp).map(|p| format!("{p}{}animated=true", if p.contains('?') { '&' } else { '?' }))
+        let media = [self.image.as_ref(), self.thumbnail.as_ref()];
+        if let Some(gif) = media.iter().flatten().find_map(|m| gif_file(m)) {
+            return Some(gif);
+        }
+        if self.kind.as_deref() != Some("gifv") {
+            return None;
+        }
+        media.iter().flatten().find_map(|m| {
+            let proxied = m.proxy_url.as_ref().filter(|p| !p.is_empty())?;
+            (has_extension(&m.url, "webp") || has_extension(proxied, "webp")).then(|| animated_webp(proxied))
         })
     }
 
